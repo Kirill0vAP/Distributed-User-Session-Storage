@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distributed Notes API Client</title>
+    <style>
+        :root {
+            --bg: #10131a;
+            --panel: #181d29;
+            --panel-soft: #202737;
+            --border: #2d3548;
+            --text: #eef2ff;
+            --muted: #93a0b8;
+            --accent: #4f8cff;
+            --accent-2: #22c55e;
+            --danger: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Inter, "Segoe UI", system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .app {
+            width: min(1180px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 32px 0 56px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 24px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 28px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 32px;
+        }
+
+        p {
+            margin: 0;
+            color: var(--muted);
+        }
+
+        .badge {
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            color: var(--muted);
+            background: var(--panel);
+            white-space: nowrap;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .card.wide {
+            grid-column: 1 / -1;
+        }
+
+        h2 {
+            margin: 0 0 16px;
+            font-size: 18px;
+        }
+
+        label {
+            display: block;
+            margin: 12px 0 6px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        input, textarea {
+            width: 100%;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #0d1118;
+            color: var(--text);
+            padding: 10px 12px;
+            font-size: 14px;
+        }
+
+        textarea {
+            min-height: 90px;
+            resize: vertical;
+        }
+
+        button {
+            width: 100%;
+            margin-top: 14px;
+            border: 0;
+            border-radius: 8px;
+            padding: 11px 14px;
+            background: var(--accent);
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button.secondary {
+            background: var(--panel-soft);
+            border: 1px solid var(--border);
+        }
+
+        .actions {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .status {
+            margin-top: 14px;
+            color: var(--accent-2);
+            min-height: 22px;
+        }
+
+        pre {
+            min-height: 260px;
+            margin: 0;
+            overflow: auto;
+            background: #0d1118;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            color: #d7e1ff;
+        }
+
+        @media (max-width: 920px) {
+            header, .grid, .actions {
+                grid-template-columns: 1fr;
+            }
+
+            header {
+                display: block;
+            }
+
+            .badge {
+                display: inline-block;
+                margin-top: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+<main class="app">
+    <header>
+        <div>
+            <h1>Distributed Notes</h1>
+            <p>Demo client for a FastAPI service backed by Apache Cassandra query tables.</p>
+        </div>
+        <span class="badge">FastAPI + Cassandra</span>
+    </header>
+
+    <section class="grid">
+        <div class="card">
+            <h2>Account</h2>
+            <label for="reg_email">Email</label>
+            <input id="reg_email" value="anton@example.com">
+            <label for="reg_name">Name</label>
+            <input id="reg_name" value="Anton Kirillov">
+            <label for="reg_pass">Password</label>
+            <input id="reg_pass" value="demo-password" type="password">
+            <button onclick="register()">Register</button>
+            <button class="secondary" onclick="login()">Login</button>
+            <div class="status" id="user_id"></div>
+        </div>
+
+        <div class="card">
+            <h2>Create Note</h2>
+            <label for="title">Title</label>
+            <input id="title" value="Cassandra data model">
+            <label for="content">Content</label>
+            <textarea id="content">Query-first schema design with duplicated tables for reads.</textarea>
+            <label for="category">Category</label>
+            <input id="category" value="database">
+            <button onclick="createNote()">Create note</button>
+        </div>
+
+        <div class="card">
+            <h2>Read Models</h2>
+            <label for="cat_input">Category</label>
+            <input id="cat_input" value="database">
+            <div class="actions">
+                <button class="secondary" onclick="getNotes()">All</button>
+                <button class="secondary" onclick="getByDate()">By date</button>
+                <button class="secondary" onclick="getByCategory()">By category</button>
+            </div>
+            <div class="status" id="status">Ready</div>
+        </div>
+
+        <div class="card wide">
+            <h2>API Response</h2>
+            <pre id="output">{}</pre>
+        </div>
+    </section>
+</main>
+
+<script>
+const API = "http://127.0.0.1:8000";
+let USER_ID = null;
+
+function setStatus(message, isError = false) {
+    status.innerText = message;
+    status.style.color = isError ? "var(--danger)" : "var(--accent-2)";
+}
+
+async function request(path, options = {}) {
+    const res = await fetch(API + path, options);
+    const data = await res.json();
+    output.innerText = JSON.stringify(data, null, 2);
+
+    if (!res.ok || data.error) {
+        throw new Error(data.error || "Request failed");
+    }
+
+    return data;
+}
+
+async function register() {
+    try {
+        const data = await request("/register", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                email: reg_email.value,
+                name: reg_name.value,
+                password: reg_pass.value
+            })
+        });
+
+        USER_ID = data.user_id;
+        user_id.innerText = "User ID: " + USER_ID;
+        setStatus("Registered");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+
+async function login() {
+    try {
+        const data = await request("/login", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                email: reg_email.value,
+                password: reg_pass.value
+            })
+        });
+
+        USER_ID = data.user_id;
+        user_id.innerText = "User ID: " + USER_ID;
+        setStatus("Logged in");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+
+async function createNote() {
+    if (!USER_ID) {
+        setStatus("Register or login first", true);
+        return;
+    }
+
+    try {
+        await request("/notes", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                user_id: USER_ID,
+                title: title.value,
+                content: content.value,
+                category: category.value.trim()
+            })
+        });
+        setStatus("Note created");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+
+async function getNotes() {
+    if (!USER_ID) {
+        setStatus("Register or login first", true);
+        return;
+    }
+
+    try {
+        await request("/notes/" + USER_ID);
+        setStatus("Loaded notes by user");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+
+async function getByDate() {
+    if (!USER_ID) {
+        setStatus("Register or login first", true);
+        return;
+    }
+
+    try {
+        await request("/notes/date/" + USER_ID);
+        setStatus("Loaded notes by date");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+
+async function getByCategory() {
+    if (!USER_ID) {
+        setStatus("Register or login first", true);
+        return;
+    }
+
+    if (!cat_input.value.trim()) {
+        setStatus("Enter category", true);
+        return;
+    }
+
+    try {
+        await request("/notes/category/" + USER_ID + "/" + encodeURIComponent(cat_input.value.trim()));
+        setStatus("Loaded notes by category");
+    } catch (err) {
+        setStatus(err.message, true);
+    }
+}
+</script>
+</body>
+</html>
